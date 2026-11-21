@@ -13,7 +13,7 @@
 //! rewritten on disk and reloaded by the existing external-change scan
 //! (`external_watch.rs`), as for any other outside change.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -34,9 +34,13 @@ use smaragd_core::sync::link::{DeviceCredentials, ProjectLink, data_root, state_
 use smaragd_core::sync::pairing::{self, PairError, Paired};
 use smaragd_core::sync::runner::{self, HaltReason, StartParams, SyncEvent, SyncRunner};
 use smaragd_core::sync::state::DirStateStore;
+use smaragd_core::sync::{SyncActivityEntry, SyncActivityOutcome};
 
 /// How often a pass runs on its own (saves and the panel's Sync Now trigger one sooner).
 const SYNC_INTERVAL: Duration = Duration::from_secs(10);
+
+/// Bounds `SyncState::activity_log`'s length — mirrors `GIT_ACTIVITY_LOG_LIMIT`.
+const SYNC_ACTIVITY_LOG_LIMIT: usize = 50;
 
 /// What the runner was started for. A change (another project, a new passphrase, a
 /// different server, sync switched off) stops it and, unless it had halted for this exact
@@ -93,6 +97,9 @@ pub(super) struct SyncState {
     /// Documents with a change too large to upload and files over the server's size
     /// limit, as last announced — a toast only when this changes, not every pass.
     too_large: Vec<String>,
+    /// What sync has done (or tried to do) this session, newest first, trimmed to
+    /// `SYNC_ACTIVITY_LOG_LIMIT` — see `record_activity`.
+    activity_log: VecDeque<SyncActivityEntry>,
 }
 
 impl Default for SyncState {
@@ -116,6 +123,7 @@ impl Default for SyncState {
             ticket: None,
             devices: None,
             too_large: Vec::new(),
+            activity_log: VecDeque::new(),
         }
     }
 }
@@ -301,7 +309,33 @@ impl SyncState {
                     plain_http: !ticket.server.use_tls,
                 }
             }),
+            activity_log: &self.activity_log,
         }
+    }
+
+    /// Append `message` to `activity_log`, newest first, trimmed to
+    /// `SYNC_ACTIVITY_LOG_LIMIT` — called alongside every `push_error_toast` a sync
+    /// pass triggers, so the Activity section's history always agrees with what the
+    /// toast said while it was still showing.
+    fn record_activity(&mut self, message: impl Into<String>, outcome: SyncActivityOutcome) {
+        self.record_activity_with_files(message, outcome, Vec::new());
+    }
+
+    /// [`Self::record_activity`], additionally attaching the files a pass actually
+    /// synced — see `SyncActivityEntry::files`.
+    fn record_activity_with_files(
+        &mut self,
+        message: impl Into<String>,
+        outcome: SyncActivityOutcome,
+        files: Vec<String>,
+    ) {
+        self.activity_log.push_front(SyncActivityEntry {
+            at_unix: unix_now(),
+            message: message.into(),
+            outcome,
+            files,
+        });
+        self.activity_log.truncate(SYNC_ACTIVITY_LOG_LIMIT);
     }
 
     fn stop_runner(&mut self) {
@@ -321,6 +355,7 @@ impl SyncState {
         self.held_sent.clear();
         self.halted_for = None;
         self.too_large.clear();
+        self.activity_log.clear();
     }
 
     fn refresh_label(&mut self) {
@@ -490,6 +525,8 @@ impl SmaragdApp {
                 SyncEvent::Halted(reason) => {
                     let message = halt_message(&reason);
                     self.push_error_toast(message.clone());
+                    self.sync
+                        .record_activity(message.clone(), SyncActivityOutcome::Error);
                     self.sync.halted_for = self.sync.running_for.take();
                     self.sync.runner = None;
                     self.sync.phase = Phase::Halted(message);
@@ -517,6 +554,13 @@ impl SmaragdApp {
         }
         if let Some(summary) = summarize(&report) {
             self.set_status_message(format!("Sync: {summary}"));
+            if !report.touched_files.is_empty() {
+                self.sync.record_activity_with_files(
+                    summary.clone(),
+                    SyncActivityOutcome::Success,
+                    report.touched_files.clone(),
+                );
+            }
             self.sync.activity = Some(summary);
         }
         let mut messages = Vec::new();
@@ -540,6 +584,8 @@ impl SmaragdApp {
         if stuck != self.sync.too_large {
             for message in &messages {
                 self.push_error_toast(message.clone());
+                self.sync
+                    .record_activity(message.clone(), SyncActivityOutcome::Error);
             }
             self.sync.too_large = stuck;
         }
@@ -547,9 +593,12 @@ impl SmaragdApp {
             self.sync.notice = Some(messages.join("\n\n"));
         }
         for copy in &report.conflict_copies {
-            self.push_error_toast(format!(
+            let message = format!(
                 "Sync kept your own version as a separate file: {copy}. Compare the two and merge by hand."
-            ));
+            );
+            self.push_error_toast(message.clone());
+            self.sync
+                .record_activity(message, SyncActivityOutcome::Error);
         }
     }
 
@@ -1158,6 +1207,27 @@ mod tests {
         let project = app.project.as_ref().unwrap();
         assert!(project.tree.find_by_path(&arrived).is_some());
         assert_eq!(app.sync.activity.as_deref(), Some("Updated 1 file"));
+    }
+
+    #[test]
+    fn a_pass_that_touches_files_logs_their_names_in_the_activity_history() {
+        let (_dir, mut app) = app_with_project();
+        app.sync_handle_report(SyncReport {
+            files_written: 2,
+            touched_files: vec!["Chapter One.md".into(), "Chapter Two.md".into()],
+            ..report()
+        });
+
+        let entry = app.sync.activity_log.front().expect("an entry was logged");
+        assert_eq!(entry.outcome, smaragd_core::sync::SyncActivityOutcome::Success);
+        assert_eq!(
+            entry.files,
+            vec!["Chapter One.md".to_string(), "Chapter Two.md".to_string()]
+        );
+
+        // A quiet pass (nothing touched) must not log an empty entry on top of it.
+        app.sync_handle_report(report());
+        assert_eq!(app.sync.activity_log.len(), 1);
     }
 
     #[test]

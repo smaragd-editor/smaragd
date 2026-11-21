@@ -5,8 +5,12 @@
 //! [`SyncPanelData`] from its state each frame and handles the returned
 //! [`SyncPanelEvent`]. Nothing here touches the network or the engine.
 
+use std::collections::VecDeque;
+
 use smaragd_sync_protocol::DeviceId;
 use smaragd_sync_protocol::api::DeviceInfo;
+
+use smaragd_core::sync::{SyncActivityEntry, SyncActivityOutcome};
 
 /// Where sync stands for the current project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +58,10 @@ pub struct SyncPanelData<'a> {
     pub notice: Option<&'a str>,
     /// A pasted pairing ticket waiting for the user to confirm its server.
     pub pending_join: Option<PendingJoin<'a>>,
+    /// What sync has done (or tried to do) this session, newest first — shown in the
+    /// Activity section so an error toast you missed (toasts auto-dismiss) is still
+    /// there to read afterwards. See `crate::sync::SyncActivityEntry`.
+    pub activity_log: &'a VecDeque<SyncActivityEntry>,
 }
 
 /// Where a pasted ticket would connect, shown before anything is sent: a ticket is
@@ -328,6 +336,55 @@ fn show_paired(
     }
 
     ui.add_space(10.0);
+    ui.separator();
+    ui.strong("Activity");
+    ui.add_space(4.0);
+    if data.activity_log.is_empty() {
+        ui.weak("Nothing yet this session.");
+    } else {
+        for (index, entry) in data.activity_log.iter().enumerate() {
+            let color = match entry.outcome {
+                SyncActivityOutcome::Success => None,
+                SyncActivityOutcome::Neutral => Some(ui.visuals().weak_text_color()),
+                SyncActivityOutcome::Error => Some(ui.visuals().error_fg_color),
+            };
+            let age = humanize_age(data.now_unix.saturating_sub(entry.at_unix));
+            ui.horizontal_wrapped(|ui| {
+                ui.weak(&age);
+                match color {
+                    Some(color) => {
+                        ui.colored_label(color, &entry.message);
+                    }
+                    None => {
+                        ui.label(&entry.message);
+                    }
+                }
+            });
+            // A large pass can touch hundreds of files; a fixed-height scroll area
+            // keeps one entry from pushing the rest of the panel off-screen, same
+            // reasoning as `version_activity_panel`'s own file lists (which stay
+            // short enough not to need one).
+            if !entry.files.is_empty() {
+                egui::CollapsingHeader::new(format!("{} files", entry.files.len()))
+                    .id_salt(("sync_activity_files", index, entry.at_unix))
+                    .show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt(("sync_activity_files_scroll", index, entry.at_unix))
+                            .max_height(150.0)
+                            .show(ui, |ui| {
+                                for file in &entry.files {
+                                    ui.horizontal(|ui| {
+                                        ui.label(file);
+                                        ui.weak(&age);
+                                    });
+                                }
+                            });
+                    });
+            }
+        }
+    }
+
+    ui.add_space(10.0);
     ui.collapsing("Stop syncing this project", |ui| {
         ui.weak(
             "Removes this device from the vault and stops syncing this project. Your files \
@@ -358,6 +415,8 @@ mod tests {
     use crate::egui_test_support::run_ui_and_discard;
     use uuid::Uuid;
 
+    static EMPTY_ACTIVITY_LOG: VecDeque<SyncActivityEntry> = VecDeque::new();
+
     #[test]
     fn ages_are_phrased_for_humans() {
         assert_eq!(humanize_age(0), "just now");
@@ -380,6 +439,7 @@ mod tests {
             now_unix: 1_000_000,
             notice: Some("Couldn't reach the server"),
             pending_join: None,
+            activity_log: &EMPTY_ACTIVITY_LOG,
         }
     }
 
@@ -456,6 +516,45 @@ mod tests {
                 });
             }
         }
+    }
+
+    #[test]
+    fn activity_log_entries_render_for_every_outcome() {
+        let log = VecDeque::from([
+            SyncActivityEntry {
+                at_unix: 999_990,
+                message: "Updated 3 files".into(),
+                outcome: SyncActivityOutcome::Success,
+                files: vec![
+                    "Chapter One.md".into(),
+                    "Chapter Two.md".into(),
+                    "Notes/Outline.md".into(),
+                ],
+            },
+            SyncActivityEntry {
+                at_unix: 999_000,
+                message: "Nothing to do".into(),
+                outcome: SyncActivityOutcome::Neutral,
+                files: Vec::new(),
+            },
+            SyncActivityEntry {
+                at_unix: 990_000,
+                message: "This device was removed from the vault".into(),
+                outcome: SyncActivityOutcome::Error,
+                files: Vec::new(),
+            },
+        ]);
+        let mut panel = data(
+            SyncPanelPhase::UpToDate {
+                last_synced: "just now",
+            },
+            None,
+        );
+        panel.activity_log = &log;
+        let ctx = egui::Context::default();
+        run_ui_and_discard(&ctx, egui::RawInput::default(), |ui| {
+            show(ui, &panel);
+        });
     }
 
     #[test]

@@ -167,6 +167,11 @@ pub struct SyncReport {
     /// server's, capped at `binaries::MAX_FILE_BYTES_CEILING`), so it isn't downloaded:
     /// a file is assembled in memory. Project-relative paths.
     pub files_too_large_to_download: Vec<String>,
+    /// Every file this pass wrote, created, renamed (new name) or removed locally —
+    /// for `ui::sync_panel`'s Activity section, which lists what actually synced
+    /// rather than just a count. Not deduplicated or ordered; a file touched twice
+    /// in one pass (e.g. renamed then rewritten) appears twice.
+    pub touched_files: Vec<String>,
 }
 
 impl SyncReport {
@@ -991,6 +996,7 @@ impl SyncEngine {
                 tracked.local_path = Some(entry.path.clone());
                 tracked.dirty = true;
                 report.files_renamed += 1;
+                report.touched_files.push(entry.path.clone());
             }
         }
 
@@ -1110,6 +1116,7 @@ impl SyncEngine {
         });
         for (id, old_path, new_path) in renames {
             renamed_files.push((old_path, new_path.clone()));
+            report.touched_files.push(new_path.clone());
             let update = self.manifest.doc.rename(id, &new_path);
             self.queue_manifest_update(update);
             if let Some(tracked) = self.docs.get_mut(&id) {
@@ -1139,6 +1146,7 @@ impl SyncEngine {
             let text = new_texts.remove(&path).unwrap_or_default();
             self.create_local_doc(&path, &text);
             report.files_created += 1;
+            report.touched_files.push(path);
         }
 
         self.apply_tombstones(&scan, report)?;
@@ -1327,6 +1335,7 @@ impl SyncEngine {
                     tracked.local_path = None;
                     tracked.dirty = true;
                     report.files_removed += 1;
+                    report.touched_files.push(local);
                 }
                 Disk::Text(_) => {
                     let update = self.manifest.doc.set_deleted(entry.doc_id, false);
@@ -1463,6 +1472,7 @@ impl SyncEngine {
         if !already_current && safe_to_write && !held {
             write_file(&*self.files, &self.cfg.root, &entry.path, &merged)?;
             report.files_written += 1;
+            report.touched_files.push(entry.path.clone());
         }
         if already_current || (safe_to_write && !held) {
             let tracked = self.docs.get_mut(&id).expect("present");

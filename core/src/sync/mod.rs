@@ -45,3 +45,29 @@ pub mod transport;
 pub mod demo;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake;
+
+/// One thing sync did (or tried to do) this session — distinct from
+/// `app::sync::SyncState::activity` (the latest pass's own one-line summary), this is a
+/// running log the Sync panel's Activity section shows, so an error toast you missed
+/// (toasts auto-dismiss) is still there to read afterwards. Mirrors `crate::git::
+/// GitActivityEntry`; populated by `app::sync`, rendered by `ui::sync_panel`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncActivityEntry {
+    /// Seconds since the Unix epoch, to phrase relative times the same way
+    /// `ui::sync_panel::humanize_age` does.
+    pub at_unix: u64,
+    pub message: String,
+    pub outcome: SyncActivityOutcome,
+    /// Files this pass actually synced (written, created, renamed to their new name,
+    /// or removed) — see `engine::SyncReport::touched_files`. Empty for an entry that
+    /// isn't a pass summary (a halt, a conflict copy, a too-large warning).
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncActivityOutcome {
+    Success,
+    /// Neither a success nor a failure.
+    Neutral,
+    Error,
+}
