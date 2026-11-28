@@ -11362,14 +11362,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/yrs/yrs-0.28.1.crate",
-        "sha256": "9f7716b4846f9fab489af2ed7ab31c4554f5fe6965ede2392b9cdfed0e5087ff",
-        "dest": "cargo/vendor/yrs-0.28.1"
+        "url": "https://static.crates.io/crates/yrs/yrs-0.28.2.crate",
+        "sha256": "66d201de14c6b37b866118d07877abb471f07959c2c6a5cfb0f94235944804d3",
+        "dest": "cargo/vendor/yrs-0.28.2"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"9f7716b4846f9fab489af2ed7ab31c4554f5fe6965ede2392b9cdfed0e5087ff\", \"files\": {}}",
-        "dest": "cargo/vendor/yrs-0.28.1",
+        "contents": "{\"package\": \"66d201de14c6b37b866118d07877abb471f07959c2c6a5cfb0f94235944804d3\", \"files\": {}}",
+        "dest": "cargo/vendor/yrs-0.28.2",
         "dest-filename": ".cargo-checksum.json"
     },
     {
