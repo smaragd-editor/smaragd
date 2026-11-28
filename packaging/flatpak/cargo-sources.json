@@ -9308,14 +9308,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/typst-as-lib/typst-as-lib-0.17.0.crate",
-        "sha256": "83771d795ff59eb1f198153120beb55cd0acf6200077b31c6aad928e954b5c53",
-        "dest": "cargo/vendor/typst-as-lib-0.17.0"
+        "url": "https://static.crates.io/crates/typst-as-lib/typst-as-lib-0.18.0.crate",
+        "sha256": "b940e3a50c952ef1b35de6f4d529a9fac6a252eb6519f9354ea58c731b8ecc7a",
+        "dest": "cargo/vendor/typst-as-lib-0.18.0"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"83771d795ff59eb1f198153120beb55cd0acf6200077b31c6aad928e954b5c53\", \"files\": {}}",
-        "dest": "cargo/vendor/typst-as-lib-0.17.0",
+        "contents": "{\"package\": \"b940e3a50c952ef1b35de6f4d529a9fac6a252eb6519f9354ea58c731b8ecc7a\", \"files\": {}}",
+        "dest": "cargo/vendor/typst-as-lib-0.18.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
