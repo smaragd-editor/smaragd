@@ -24,7 +24,7 @@ eframe = "0.37"
 egui = { version = "0.37", features = ["serde", "monochrome_emoji_fonts"] }
 egui_dock = { version = "0.22", features = ["serde"] }
 egui_extras = { version = "0.37", features = ["image", "file"] }
-egui_plot = "0.38"
+egui_plot = "0.39"
 epub-builder = "0.8.3"
 ignore = "0.4"
 # PNG-encoding clipboard images for pasting into the editor (src/attachments.rs).
